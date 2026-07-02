@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Repositories — CodeNest</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
+    .btn { padding:7px 16px; border-radius:6px; font-size:0.875rem; cursor:pointer; border:none; }
+    .btn-green  { background:#238636; color:#fff; }
+    .btn-green:hover { background:#2ea043; }
+    .btn-red    { background:transparent; color:#f85149; border:1px solid #f85149; font-size:0.8rem; padding:4px 10px; }
+    .btn-red:hover { background:#f851491a; }
+    .btn-gray   { background:#21262d; color:#c9d1d9; border:1px solid #30363d; }
+    .btn-gray:hover { background:#30363d; }
+    .user-info { font-size:0.875rem; color:#8b949e; display:flex; align-items:center; gap:12px; }
+
+    /* New repo modal */
+    .modal-bg {
+      display:none; position:fixed; inset:0;
+      background:rgba(0,0,0,.6); z-index:100;
+      align-items:center; justify-content:center;
+    }
+    .modal-bg.open { display:flex; }
+    .modal {
+      background:#161b22; border:1px solid #30363d;
+      border-radius:8px; padding:28px 32px; width:100%; max-width:420px;
+    }
+    .modal h2 { margin-bottom:20px; }
+    label { display:block; margin-bottom:4px; font-size:0.85rem; color:#8b949e; }
+    input[type=text] {
+      width:100%; padding:8px 12px; margin-bottom:14px;
+      background:#0d1117; border:1px solid #30363d;
+      border-radius:6px; color:#c9d1d9; font-size:0.9rem;
+    }
+    input:focus { outline:none; border-color:#58a6ff; }
+    .checkbox-row { display:flex; align-items:center; gap:8px; margin-bottom:20px; font-size:0.875rem; color:#8b949e; }
+    .modal-actions { display:flex; gap:10px; justify-content:flex-end; }
+    .modal-error { color:#f85149; font-size:0.83rem; margin-bottom:12px; display:none; }
+  </style>
+</head>
+<body>
+  <nav>
+    <span class="brand">CodeNest</span>
+    <a href="/repos.html">Repositories</a>
+  </nav>
+
+  <div class="container">
+    <div class="topbar">
+      <h1 style="margin:0" id="page-title">Repositories</h1>
+      <div style="display:flex;align-items:center;gap:12px">
+        <div class="user-info" id="user-info"></div>
+        <button class="btn btn-green" id="btn-new" style="display:none" onclick="openModal()">+ New Repo</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span id="repo-count">Loading…</span></div>
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Last commit</th><th>Files</th><th>Updated</th><th></th></tr>
+        </thead>
+        <tbody id="repo-list"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- New Repo Modal -->
+  <div class="modal-bg" id="modal">
+    <div class="modal">
+      <h2>New Repository</h2>
+      <div class="modal-error" id="modal-error"></div>
+      <label>Repository name</label>
+      <input id="new-name" type="text" placeholder="my-project" />
+      <div class="checkbox-row">
+        <input id="new-private" type="checkbox" />
+        <label for="new-private" style="margin:0">Private (only you can see it)</label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-gray" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-green" onclick="createRepo()">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const token    = localStorage.getItem('cn_token');
+    const username = localStorage.getItem('cn_username');
+
+    // Show login/logout in nav
+    const userInfo = document.getElementById('user-info');
+    if (username) {
+      userInfo.innerHTML = `
+        <span>Signed in as <strong>${esc(username)}</strong></span>
+        <button class="btn btn-gray" onclick="logout()">Sign out</button>
+      `;
+      document.getElementById('btn-new').style.display = '';
+    } else {
+      userInfo.innerHTML = `<a href="/login.html">Sign in</a>`;
+    }
+
+    function logout() {
+      localStorage.removeItem('cn_token');
+      localStorage.removeItem('cn_username');
+      location.reload();
+    }
+
+    function authHeaders() {
+      return token ? { 'Authorization': `Bearer ${token}` } : {};
+    }
+
+    async function load() {
+      const repos = await fetch('/api/repos', { headers: authHeaders() }).then(r => r.json());
+      const count = document.getElementById('repo-count');
+      const list  = document.getElementById('repo-list');
+
+      count.textContent = `${repos.length} repositor${repos.length === 1 ? 'y' : 'ies'}`;
+
+      if (!repos.length) {
+        list.innerHTML = '<tr><td colspan="5" class="empty">No repos yet. Create one or push from the CLI.</td></tr>';
+        return;
+      }
+
+      list.innerHTML = repos.map(r => `
+        <tr>
+          <td>
+            ${r.private ? '🔒 ' : ''}<a href="/repo.html?name=${encodeURIComponent(r.name)}">${esc(r.name)}</a>
+            ${r.owner ? `<span class="time"> · ${esc(r.owner)}</span>` : ''}
+          </td>
+          <td>${r.message ? `<span class="badge">${esc(r.head)}</span> ${esc(r.message)}` : '<span class="time">empty</span>'}</td>
+          <td>${r.files}</td>
+          <td class="time">${r.timestamp ? new Date(r.timestamp).toLocaleString() : '—'}</td>
+          <td>
+            ${r.owner === username
+              ? `<button class="btn btn-red" onclick="deleteRepo('${esc(r.name)}')">Delete</button>`
+              : ''}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function deleteRepo(name) {
+      if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+      const res = await fetch(`/api/repos/${encodeURIComponent(name)}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      if (res.ok) load();
+      else {
+        const d = await res.json();
+        alert(d.error || 'Delete failed.');
+      }
+    }
+
+    // Modal
+    function openModal()  { document.getElementById('modal').classList.add('open'); document.getElementById('new-name').focus(); }
+    function closeModal() { document.getElementById('modal').classList.remove('open'); document.getElementById('modal-error').style.display='none'; }
+
+    document.getElementById('modal').addEventListener('click', e => {
+      if (e.target === document.getElementById('modal')) closeModal();
+    });
+
+    async function createRepo() {
+      const name      = document.getElementById('new-name').value.trim();
+      const isPrivate = document.getElementById('new-private').checked;
+      const errEl     = document.getElementById('modal-error');
+      errEl.style.display = 'none';
+
+      if (!name) { errEl.textContent = 'Name is required.'; errEl.style.display = 'block'; return; }
+
+      const res  = await fetch('/api/repos', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body:    JSON.stringify({ name, private: isPrivate }),
+      });
+      const data = await res.json();
+      if (!res.ok) { errEl.textContent = data.error; errEl.style.display = 'block'; return; }
+
+      closeModal();
+      document.getElementById('new-name').value = '';
+      document.getElementById('new-private').checked = false;
+      load();
+    }
+
+    function esc(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    load();
+  </script>
+</body>
+</html>

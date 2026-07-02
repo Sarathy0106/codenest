@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PR — CodeNest</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .pr-header { margin-bottom:24px; }
+    .pr-header h1 { font-size:1.3rem; margin-bottom:8px; }
+    .status-badge { display:inline-block; padding:3px 12px; border-radius:20px; font-size:0.82rem; font-weight:600; margin-right:8px; }
+    .status-badge.open   { background:#238636; color:#fff; }
+    .status-badge.merged { background:#8957e5; color:#fff; }
+    .status-badge.closed { background:#6e7681; color:#fff; }
+    .branch-pill { display:inline-block; padding:2px 8px; border-radius:12px; font-size:0.82rem; background:#21262d; border:1px solid #30363d; font-family:monospace; }
+    .meta { color:#8b949e; font-size:0.875rem; margin-top:6px; }
+
+    .diff-file { margin-bottom:20px; border:1px solid #30363d; border-radius:6px; overflow:hidden; }
+    .diff-file-header {
+      padding:8px 14px; background:#1c2128; border-bottom:1px solid #30363d;
+      font-family:monospace; font-size:0.85rem; display:flex; align-items:center; gap:10px;
+    }
+    .diff-status { font-size:0.75rem; padding:1px 7px; border-radius:10px; }
+    .diff-status.added    { background:#1a4428; color:#3fb950; }
+    .diff-status.removed  { background:#3d1a1a; color:#f85149; }
+    .diff-status.modified { background:#1a2d3d; color:#58a6ff; }
+    .diff-line { display:flex; font-family:monospace; font-size:0.82rem; line-height:1.5; }
+    .diff-line.add  { background:#0d2a15; color:#3fb950; }
+    .diff-line.del  { background:#2a0d0d; color:#f85149; }
+    .diff-line.ctx  { color:#8b949e; }
+    .diff-marker { width:20px; flex-shrink:0; text-align:center; user-select:none; }
+    .diff-content { padding:0 8px; white-space:pre; overflow-x:auto; flex:1; }
+    .no-diff { padding:12px 14px; color:#8b949e; font-size:0.85rem; }
+
+    .actions { display:flex; gap:10px; margin-top:24px; }
+    .btn { padding:8px 18px; border-radius:6px; font-size:0.875rem; cursor:pointer; border:none; }
+    .btn-purple { background:#8957e5; color:#fff; } .btn-purple:hover { background:#7943d3; }
+    .btn-red    { background:transparent; color:#f85149; border:1px solid #f85149; } .btn-red:hover { background:#f851491a; }
+    .btn-gray   { background:#21262d; color:#c9d1d9; border:1px solid #30363d; } .btn-gray:hover { background:#30363d; }
+  </style>
+</head>
+<body>
+  <nav>
+    <span class="brand">CodeNest</span>
+    <a href="/repos.html">Repositories</a>
+    <a id="nav-repo" href="#">—</a>
+    <a id="nav-pulls" href="#">Pull Requests</a>
+  </nav>
+
+  <div class="container">
+    <div id="content"><p class="time">Loading…</p></div>
+  </div>
+
+  <script>
+    const params   = new URLSearchParams(location.search);
+    const repo     = params.get('repo');
+    const prId     = params.get('id');
+    const token    = localStorage.getItem('cn_token');
+    const username = localStorage.getItem('cn_username');
+
+    if (!repo || !prId) location.href = '/repos.html';
+    document.getElementById('nav-repo').textContent = repo;
+    document.getElementById('nav-repo').href   = `/repo.html?name=${encodeURIComponent(repo)}`;
+    document.getElementById('nav-pulls').href  = `/pulls.html?repo=${encodeURIComponent(repo)}`;
+
+    function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    function authHeaders() { return token ? { 'Authorization': `Bearer ${token}` } : {}; }
+
+    function renderDiff(diff) {
+      if (!diff.length) return '<p class="time" style="margin-top:12px">No file changes.</p>';
+      return diff.map(f => `
+        <div class="diff-file">
+          <div class="diff-file-header">
+            <span class="diff-status ${f.status.split(' ')[0]}">${f.status}</span>
+            <span>${esc(f.file)}</span>
+          </div>
+          ${f.lines.length ? `
+            <div>
+              ${f.lines.map(l => `
+                <div class="diff-line ${l.type === '+' ? 'add' : l.type === '-' ? 'del' : 'ctx'}">
+                  <span class="diff-marker">${l.type}</span>
+                  <span class="diff-content">${esc(l.line)}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<div class="no-diff">${f.status === 'added' ? 'File added.' : f.status === 'removed' ? 'File removed.' : 'Binary file changed.'}</div>`}
+        </div>
+      `).join('');
+    }
+
+    async function load() {
+      const res = await fetch(
+        `/api/repos/${encodeURIComponent(repo)}/pulls/${prId}`,
+        { headers: authHeaders() });
+      if (!res.ok) {
+        const d = await res.json();
+        document.getElementById('content').innerHTML = `<p style="color:#f85149">${esc(d.error)}</p>`;
+        return;
+      }
+      const pr = await res.json();
+      document.title = `PR #${pr.id}: ${pr.title} — CodeNest`;
+
+      const isOwner = username && pr.author === username;
+
+      document.getElementById('content').innerHTML = `
+        <div class="pr-header">
+          <h1>${esc(pr.title)}</h1>
+          <div>
+            <span class="status-badge ${pr.status}">${pr.status}</span>
+            <span class="branch-pill">${esc(pr.from_branch)}</span>
+            <span class="meta" style="display:inline"> → </span>
+            <span class="branch-pill">${esc(pr.to_branch)}</span>
+          </div>
+          <div class="meta">
+            Opened by <strong>${esc(pr.author)}</strong> · ${new Date(pr.created_at).toLocaleString()}
+            ${pr.fromHead ? ` · <code>${pr.fromHead}</code> → <code>${pr.toHead}</code>` : ''}
+          </div>
+          ${pr.body ? `<div style="margin-top:12px;line-height:1.6">${esc(pr.body)}</div>` : ''}
+        </div>
+
+        <h2 style="margin-bottom:12px">Changed files (${pr.diff.length})</h2>
+        ${renderDiff(pr.diff)}
+
+        ${pr.status === 'open' && username ? `
+          <div class="actions">
+            ${pr.canMerge ? `<button class="btn btn-purple" onclick="merge()">Merge pull request</button>` : ''}
+            <button class="btn btn-red" onclick="closePR()">Close PR</button>
+          </div>
+        ` : pr.status !== 'open' ? `
+          <p class="time" style="margin-top:16px">This PR is ${pr.status}.</p>
+        ` : `
+          <p class="time" style="margin-top:16px"><a href="/login.html">Sign in</a> to merge or close.</p>
+        `}
+      `;
+    }
+
+    async function merge() {
+      if (!confirm('Merge this pull request?')) return;
+      const res = await fetch(
+        `/api/repos/${encodeURIComponent(repo)}/pulls/${prId}/merge`,
+        { method:'POST', headers: authHeaders() });
+      const d = await res.json();
+      if (res.ok) { alert(`Merged! Commit ${d.mergeHash}`); load(); }
+      else alert(d.error);
+    }
+
+    async function closePR() {
+      if (!confirm('Close this pull request without merging?')) return;
+      const res = await fetch(
+        `/api/repos/${encodeURIComponent(repo)}/pulls/${prId}/close`,
+        { method:'POST', headers: authHeaders() });
+      if (res.ok) load();
+      else { const d = await res.json(); alert(d.error); }
+    }
+
+    load();
+  </script>
+</body>
+</html>

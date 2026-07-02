@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Repo — CodeNest</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .repo-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+    .btn { padding:7px 14px; border-radius:6px; font-size:0.85rem; cursor:pointer; border:none; }
+    .btn-red  { background:transparent; color:#f85149; border:1px solid #f85149; }
+    .btn-red:hover  { background:#f851491a; }
+    .btn-gray { background:#21262d; color:#c9d1d9; border:1px solid #30363d; }
+    .btn-gray:hover { background:#30363d; }
+    .actions { display:flex; gap:8px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <span class="brand">CodeNest</span>
+    <a href="/repos.html">Repositories</a>
+    <span id="nav-repo" style="color:#e6edf3"></span>
+    <a id="nav-issues" href="#">Issues</a>
+    <a id="nav-pulls"  href="#">Pull Requests</a>
+  </nav>
+
+  <div class="container">
+    <div class="repo-header">
+      <div>
+        <h1 id="repo-title">Loading…</h1>
+        <p id="repo-meta" class="time" style="margin-top:4px"></p>
+      </div>
+      <div class="actions" id="owner-actions" style="display:none">
+        <button class="btn btn-gray" id="btn-visibility" onclick="toggleVisibility()"></button>
+        <button class="btn btn-red"  onclick="deleteRepo()">Delete repo</button>
+      </div>
+    </div>
+
+    <div style="margin-bottom:20px"></div>
+
+    <div class="grid">
+      <div>
+        <h2>Files</h2>
+        <div class="card">
+          <table><tbody id="file-list"></tbody></table>
+        </div>
+      </div>
+      <div>
+        <h2>Commits</h2>
+        <div class="card">
+          <table><tbody id="commit-list"></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <div id="viewer" style="display:none; margin-top:24px">
+      <h2 id="viewer-title" style="margin-bottom:12px"></h2>
+      <pre id="viewer-content"></pre>
+    </div>
+  </div>
+
+  <script>
+    const params   = new URLSearchParams(location.search);
+    const name     = params.get('name');
+    const token    = localStorage.getItem('cn_token');
+    const username = localStorage.getItem('cn_username');
+    let repoData   = null;
+
+    if (!name) location.href = '/repos.html';
+    document.getElementById('nav-repo').textContent = name;
+    document.getElementById('nav-issues').href = `/issues.html?repo=${encodeURIComponent(name)}`;
+    document.getElementById('nav-pulls').href  = `/pulls.html?repo=${encodeURIComponent(name)}`;
+
+    function esc(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+    function authHeaders() {
+      return token ? { 'Authorization': `Bearer ${token}` } : {};
+    }
+
+    async function load() {
+      const repoRes = await fetch(`/api/repos/${encodeURIComponent(name)}`,
+        { headers: authHeaders() });
+
+      if (repoRes.status === 403) {
+        document.getElementById('repo-title').textContent = '🔒 Private Repository';
+        document.getElementById('repo-meta').textContent  = 'You do not have access to this repository.';
+        return;
+      }
+
+      const [repo, commits] = await Promise.all([
+        repoRes.json(),
+        fetch(`/api/repos/${encodeURIComponent(name)}/commits`, { headers: authHeaders() }).then(r => r.json()),
+      ]);
+
+      repoData = repo;
+      document.title = `${name} — CodeNest`;
+      document.getElementById('repo-title').textContent = (repo.private ? '🔒 ' : '') + name;
+
+      if (repo.latest) {
+        document.getElementById('repo-meta').textContent =
+          `HEAD ${repo.head} · ${repo.latest.message} · ${new Date(repo.latest.timestamp).toLocaleString()}`;
+      } else {
+        document.getElementById('repo-meta').textContent = 'Empty repository — push your first commit.';
+      }
+
+      // Show owner controls
+      if (username && repo.owner === username) {
+        const actions = document.getElementById('owner-actions');
+        actions.style.display = 'flex';
+        document.getElementById('btn-visibility').textContent =
+          repo.private ? 'Make public' : 'Make private';
+      }
+
+      // Files
+      const fileList = document.getElementById('file-list');
+      if (!repo.files.length) {
+        fileList.innerHTML = '<tr><td class="empty">No files yet.</td></tr>';
+      } else {
+        fileList.innerHTML = repo.files.map(({ file, hash }) => `
+          <tr>
+            <td>
+              <a href="#" onclick="viewFile('${esc(hash)}','${esc(file)}');return false">
+                ${esc(file)}
+              </a>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      // Commits
+      const commitList = document.getElementById('commit-list');
+      if (!commits.length) {
+        commitList.innerHTML = '<tr><td class="empty">No commits yet.</td></tr>';
+      } else {
+        commitList.innerHTML = commits.map(c => `
+          <tr>
+            <td>
+              <span class="badge">${esc(c.hash)}</span>
+              ${esc(c.message)}
+              <br><span class="time">${new Date(c.timestamp).toLocaleString()}</span>
+            </td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    async function viewFile(hash, filename) {
+      const viewer  = document.getElementById('viewer');
+      const title   = document.getElementById('viewer-title');
+      const content = document.getElementById('viewer-content');
+      title.textContent    = filename;
+      content.textContent  = 'Loading…';
+      viewer.style.display = 'block';
+      viewer.scrollIntoView({ behavior: 'smooth' });
+      const text = await fetch(`/api/repos/${encodeURIComponent(name)}/blob/${hash}`,
+        { headers: authHeaders() }).then(r => r.text());
+      content.textContent = text;
+    }
+
+    async function toggleVisibility() {
+      const makePrivate = !repoData.private;
+      const res = await fetch(`/api/codenest/${encodeURIComponent(name)}/visibility`, {
+        method:  'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body:    JSON.stringify({ private: makePrivate }),
+      });
+      if (res.ok) load();
+      else { const d = await res.json(); alert(d.error); }
+    }
+
+    async function deleteRepo() {
+      if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+      const res = await fetch(`/api/repos/${encodeURIComponent(name)}`, {
+        method: 'DELETE', headers: authHeaders(),
+      });
+      if (res.ok) location.href = '/repos.html';
+      else { const d = await res.json(); alert(d.error); }
+    }
+
+    load();
+  </script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+'use strict';
+
+const [,, command, ...args] = process.argv;
+
+const commands = {
+  init:   () => require('./commands/init')(),
+  add:    () => require('./commands/add')(args),
+  commit: () => require('./commands/commit')(args),
+  status: () => require('./commands/status')(),
+  log:    () => require('./commands/log')(),
+};
+
+if (!command || !commands[command]) {
+  console.log(`
+  codenest <command>
+
+  Commands:
+    init              Initialize a new codenest repo
+    add <file|.>      Stage a file (or all files with .)
+    commit -m "msg"   Save a snapshot with a message
+    status            Show staged / unstaged changes
+    log               Show commit history
+  `);
+  process.exit(command ? 1 : 0);
+}
+
+commands[command]();

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeNest</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0d1117;
+      color: #c9d1d9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+    }
+    .card {
+      text-align: center;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 40px 60px;
+      background: #161b22;
+    }
+    h1 { color: #58a6ff; margin: 0 0 12px; }
+    p  { color: #8b949e; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>CodeNest</h1>
+    <p>Your self-hosted Git platform is running.</p>
+    <p style="margin-top:8px; font-size:0.85em;">Phase 0 complete ✓</p>
+  </div>
+</body>
+</html>

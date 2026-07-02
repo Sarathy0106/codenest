@@ -1,0 +1,19 @@
+const express = require('express');
+const path = require('path');
+const gitRouter = require('./routes/git');
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.static(path.join(__dirname, 'public')));
+
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', message: 'CodeNest is running' });
+});
+
+// Mount the git smart-HTTP proxy at /repos
+app.use('/repos', gitRouter);
+
+app.listen(PORT, () => {
+  console.log(`CodeNest server running at http://localhost:${PORT}`);
+});

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pull Requests — CodeNest</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
+    .btn { padding:7px 16px; border-radius:6px; font-size:0.875rem; cursor:pointer; border:none; }
+    .btn-green { background:#238636; color:#fff; } .btn-green:hover { background:#2ea043; }
+    .btn-gray  { background:#21262d; color:#c9d1d9; border:1px solid #30363d; } .btn-gray:hover { background:#30363d; }
+    .filter-bar { display:flex; gap:6px; margin-bottom:16px; }
+    .filter-btn { padding:5px 14px; border-radius:20px; font-size:0.82rem; cursor:pointer; background:transparent; border:1px solid #30363d; color:#8b949e; }
+    .filter-btn.active { background:#21262d; color:#e6edf3; border-color:#58a6ff; }
+    .pr-row { display:flex; align-items:flex-start; gap:12px; padding:14px 16px; border-bottom:1px solid #21262d; }
+    .pr-row:last-child { border-bottom:none; }
+    .pr-row:hover { background:#1c2128; }
+    .dot { width:14px; height:14px; border-radius:50%; margin-top:3px; flex-shrink:0; }
+    .dot.open   { background:#3fb950; } .dot.merged { background:#a371f7; } .dot.closed { background:#8b949e; }
+    .pr-title a { color:#e6edf3; font-size:0.95rem; } .pr-title a:hover { color:#58a6ff; }
+    .pr-meta { font-size:0.8rem; color:#8b949e; margin-top:3px; }
+    .branch-pill { display:inline-block; padding:1px 7px; border-radius:12px; font-size:0.77rem; background:#21262d; border:1px solid #30363d; font-family:monospace; }
+
+    .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:100; align-items:center; justify-content:center; }
+    .modal-bg.open { display:flex; }
+    .modal { background:#161b22; border:1px solid #30363d; border-radius:8px; padding:28px 32px; width:100%; max-width:500px; }
+    .modal h2 { margin-bottom:18px; }
+    label { display:block; margin-bottom:4px; font-size:0.85rem; color:#8b949e; }
+    input[type=text], textarea, select {
+      width:100%; padding:8px 12px; margin-bottom:14px;
+      background:#0d1117; border:1px solid #30363d; border-radius:6px;
+      color:#c9d1d9; font-size:0.9rem; font-family:inherit;
+    }
+    input:focus, textarea:focus, select:focus { outline:none; border-color:#58a6ff; }
+    textarea { resize:vertical; min-height:80px; }
+    select option { background:#0d1117; }
+    .modal-row { display:flex; gap:12px; }
+    .modal-row > div { flex:1; }
+    .modal-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:4px; }
+    .modal-error { color:#f85149; font-size:0.83rem; margin-bottom:12px; display:none; }
+  </style>
+</head>
+<body>
+  <nav>
+    <span class="brand">CodeNest</span>
+    <a href="/repos.html">Repositories</a>
+    <a id="nav-repo" href="#">—</a>
+    <span style="color:#8b949e">Pull Requests</span>
+  </nav>
+
+  <div class="container">
+    <div class="topbar">
+      <h1 style="margin:0">Pull Requests</h1>
+      <button class="btn btn-green" id="btn-new" style="display:none" onclick="openModal()">+ New PR</button>
+    </div>
+    <div class="filter-bar">
+      <button class="filter-btn active" id="f-open"   onclick="setFilter('open')">Open</button>
+      <button class="filter-btn"        id="f-merged" onclick="setFilter('merged')">Merged</button>
+      <button class="filter-btn"        id="f-closed" onclick="setFilter('closed')">Closed</button>
+    </div>
+    <div class="card"><div id="pr-list"><div class="empty" style="padding:24px">Loading…</div></div></div>
+  </div>
+
+  <!-- New PR Modal -->
+  <div class="modal-bg" id="modal">
+    <div class="modal">
+      <h2>Open Pull Request</h2>
+      <div class="modal-error" id="modal-error"></div>
+      <div class="modal-row">
+        <div>
+          <label>From branch</label>
+          <select id="from-branch"></select>
+        </div>
+        <div>
+          <label>Into branch</label>
+          <select id="to-branch"></select>
+        </div>
+      </div>
+      <label>Title</label>
+      <input id="pr-title" type="text" placeholder="Short summary of changes" />
+      <label>Description (optional)</label>
+      <textarea id="pr-body" placeholder="What does this PR do?"></textarea>
+      <div class="modal-actions">
+        <button class="btn btn-gray" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-green" onclick="submitPR()">Open PR</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const params   = new URLSearchParams(location.search);
+    const repo     = params.get('repo');
+    const token    = localStorage.getItem('cn_token');
+    const username = localStorage.getItem('cn_username');
+    let currentFilter = 'open';
+
+    if (!repo) location.href = '/repos.html';
+    document.getElementById('nav-repo').textContent = repo;
+    document.getElementById('nav-repo').href = `/repo.html?name=${encodeURIComponent(repo)}`;
+    if (token) document.getElementById('btn-new').style.display = '';
+
+    function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    function authHeaders() { return token ? { 'Authorization': `Bearer ${token}` } : {}; }
+
+    function setFilter(f) {
+      currentFilter = f;
+      ['open','merged','closed'].forEach(k =>
+        document.getElementById(`f-${k}`).classList.toggle('active', k === f));
+      load();
+    }
+
+    async function load() {
+      const prs = await fetch(
+        `/api/repos/${encodeURIComponent(repo)}/pulls?status=${currentFilter}`,
+        { headers: authHeaders() }).then(r => r.json());
+
+      const list = document.getElementById('pr-list');
+      if (!prs.length) {
+        list.innerHTML = `<div class="empty" style="padding:24px">No ${currentFilter} pull requests.</div>`;
+        return;
+      }
+      list.innerHTML = prs.map(pr => `
+        <div class="pr-row">
+          <div class="dot ${pr.status}"></div>
+          <div>
+            <div class="pr-title">
+              <a href="/pull.html?repo=${encodeURIComponent(repo)}&id=${pr.id}">#${pr.id} ${esc(pr.title)}</a>
+            </div>
+            <div class="pr-meta">
+              <span class="branch-pill">${esc(pr.from_branch)}</span>
+              → <span class="branch-pill">${esc(pr.to_branch)}</span>
+              &nbsp;·&nbsp; by <strong>${esc(pr.author)}</strong>
+              &nbsp;·&nbsp; ${new Date(pr.created_at).toLocaleDateString()}
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function openModal() {
+      document.getElementById('modal').classList.add('open');
+      const branches = await fetch(
+        `/api/repos/${encodeURIComponent(repo)}/pulls/branches`,
+        { headers: authHeaders() }).then(r => r.json());
+
+      ['from-branch','to-branch'].forEach(id => {
+        const sel = document.getElementById(id);
+        sel.innerHTML = branches.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
+      });
+      document.getElementById('to-branch').value = 'main';
+    }
+    function closeModal() { document.getElementById('modal').classList.remove('open'); }
+    document.getElementById('modal').addEventListener('click', e => { if (e.target === document.getElementById('modal')) closeModal(); });
+
+    async function submitPR() {
+      const from_branch = document.getElementById('from-branch').value;
+      const to_branch   = document.getElementById('to-branch').value;
+      const title       = document.getElementById('pr-title').value.trim();
+      const body        = document.getElementById('pr-body').value.trim();
+      const errEl       = document.getElementById('modal-error');
+      errEl.style.display = 'none';
+      if (!title) { errEl.textContent = 'Title is required.'; errEl.style.display='block'; return; }
+
+      const res  = await fetch(`/api/repos/${encodeURIComponent(repo)}/pulls`, {
+        method:'POST', headers:{'Content-Type':'application/json',...authHeaders()},
+        body: JSON.stringify({ title, body, from_branch, to_branch }),
+      });
+      const data = await res.json();
+      if (!res.ok) { errEl.textContent = data.error; errEl.style.display='block'; return; }
+      closeModal();
+      setFilter('open');
+    }
+
+    load();
+  </script>
+</body>
+</html>

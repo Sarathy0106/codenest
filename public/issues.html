@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Issues — CodeNest</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; }
+    .btn { padding:7px 16px; border-radius:6px; font-size:0.875rem; cursor:pointer; border:none; }
+    .btn-green { background:#238636; color:#fff; }
+    .btn-green:hover { background:#2ea043; }
+    .btn-gray  { background:#21262d; color:#c9d1d9; border:1px solid #30363d; }
+    .btn-gray:hover { background:#30363d; }
+    .filter-bar { display:flex; gap:6px; margin-bottom:16px; }
+    .filter-btn { padding:5px 14px; border-radius:20px; font-size:0.82rem; cursor:pointer; background:transparent; border:1px solid #30363d; color:#8b949e; }
+    .filter-btn.active { background:#21262d; color:#e6edf3; border-color:#58a6ff; }
+    .issue-row { display:flex; align-items:flex-start; gap:12px; padding:14px 16px; border-bottom:1px solid #21262d; }
+    .issue-row:last-child { border-bottom:none; }
+    .issue-row:hover { background:#1c2128; }
+    .dot { width:14px; height:14px; border-radius:50%; margin-top:3px; flex-shrink:0; }
+    .dot.open   { background:#3fb950; }
+    .dot.closed { background:#8b949e; }
+    .issue-title { font-size:0.95rem; color:#e6edf3; }
+    .issue-title a { color:#e6edf3; }
+    .issue-title a:hover { color:#58a6ff; }
+    .issue-meta { font-size:0.8rem; color:#8b949e; margin-top:3px; }
+    .comment-count { margin-left:auto; font-size:0.8rem; color:#8b949e; white-space:nowrap; }
+
+    /* New issue modal */
+    .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:100; align-items:center; justify-content:center; }
+    .modal-bg.open { display:flex; }
+    .modal { background:#161b22; border:1px solid #30363d; border-radius:8px; padding:28px 32px; width:100%; max-width:520px; }
+    .modal h2 { margin-bottom:18px; }
+    label { display:block; margin-bottom:4px; font-size:0.85rem; color:#8b949e; }
+    input[type=text], textarea {
+      width:100%; padding:8px 12px; margin-bottom:14px;
+      background:#0d1117; border:1px solid #30363d; border-radius:6px;
+      color:#c9d1d9; font-size:0.9rem; font-family:inherit;
+    }
+    input:focus, textarea:focus { outline:none; border-color:#58a6ff; }
+    textarea { resize:vertical; min-height:100px; }
+    .modal-actions { display:flex; gap:10px; justify-content:flex-end; }
+    .modal-error { color:#f85149; font-size:0.83rem; margin-bottom:12px; display:none; }
+  </style>
+</head>
+<body>
+  <nav>
+    <span class="brand">CodeNest</span>
+    <a href="/repos.html">Repositories</a>
+    <a id="nav-repo" href="#">—</a>
+    <span style="color:#8b949e">Issues</span>
+  </nav>
+
+  <div class="container">
+    <div class="topbar">
+      <h1 style="margin:0">Issues</h1>
+      <button class="btn btn-green" id="btn-new" style="display:none" onclick="openModal()">+ New Issue</button>
+    </div>
+
+    <div class="filter-bar">
+      <button class="filter-btn active" id="f-open"   onclick="setFilter('open')">Open</button>
+      <button class="filter-btn"        id="f-closed" onclick="setFilter('closed')">Closed</button>
+      <button class="filter-btn"        id="f-all"    onclick="setFilter('all')">All</button>
+    </div>
+
+    <div class="card">
+      <div id="issue-list"><div class="empty" style="padding:24px">Loading…</div></div>
+    </div>
+  </div>
+
+  <!-- New Issue Modal -->
+  <div class="modal-bg" id="modal">
+    <div class="modal">
+      <h2>New Issue</h2>
+      <div class="modal-error" id="modal-error"></div>
+      <label>Title</label>
+      <input id="new-title" type="text" placeholder="Short summary" />
+      <label>Description (optional)</label>
+      <textarea id="new-body" placeholder="More details…"></textarea>
+      <div class="modal-actions">
+        <button class="btn btn-gray" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-green" onclick="submitIssue()">Open issue</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const params   = new URLSearchParams(location.search);
+    const repo     = params.get('repo');
+    const token    = localStorage.getItem('cn_token');
+    const username = localStorage.getItem('cn_username');
+    let currentFilter = 'open';
+
+    if (!repo) location.href = '/repos.html';
+
+    document.getElementById('nav-repo').textContent = repo;
+    document.getElementById('nav-repo').href = `/repo.html?name=${encodeURIComponent(repo)}`;
+    if (token) document.getElementById('btn-new').style.display = '';
+
+    function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    function authHeaders() { return token ? { 'Authorization': `Bearer ${token}` } : {}; }
+
+    function setFilter(f) {
+      currentFilter = f;
+      ['open','closed','all'].forEach(k => {
+        document.getElementById(`f-${k}`).classList.toggle('active', k === f);
+      });
+      load();
+    }
+
+    async function load() {
+      const qs  = currentFilter === 'all' ? '' : `?status=${currentFilter}`;
+      const issues = await fetch(`/api/repos/${encodeURIComponent(repo)}/issues${qs}`,
+        { headers: authHeaders() }).then(r => r.json());
+
+      const list = document.getElementById('issue-list');
+      if (!issues.length) {
+        list.innerHTML = `<div class="empty" style="padding:24px">No ${currentFilter === 'all' ? '' : currentFilter + ' '}issues.</div>`;
+        return;
+      }
+
+      list.innerHTML = issues.map(i => `
+        <div class="issue-row">
+          <div class="dot ${i.status}"></div>
+          <div style="flex:1;min-width:0">
+            <div class="issue-title">
+              <a href="/issue.html?repo=${encodeURIComponent(repo)}&id=${i.id}">#${i.id} ${esc(i.title)}</a>
+            </div>
+            <div class="issue-meta">
+              opened by <strong>${esc(i.author)}</strong> · ${new Date(i.created_at).toLocaleDateString()}
+            </div>
+          </div>
+          <div class="comment-count">${i.commentCount ? `💬 ${i.commentCount}` : ''}</div>
+        </div>
+      `).join('');
+    }
+
+    function openModal()  { document.getElementById('modal').classList.add('open'); document.getElementById('new-title').focus(); }
+    function closeModal() { document.getElementById('modal').classList.remove('open'); }
+    document.getElementById('modal').addEventListener('click', e => { if (e.target === document.getElementById('modal')) closeModal(); });
+
+    async function submitIssue() {
+      const title = document.getElementById('new-title').value.trim();
+      const body  = document.getElementById('new-body').value.trim();
+      const errEl = document.getElementById('modal-error');
+      errEl.style.display = 'none';
+      if (!title) { errEl.textContent = 'Title is required.'; errEl.style.display = 'block'; return; }
+
+      const res  = await fetch(`/api/repos/${encodeURIComponent(repo)}/issues`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body:    JSON.stringify({ title, body }),
+      });
+      const data = await res.json();
+      if (!res.ok) { errEl.textContent = data.error; errEl.style.display = 'block'; return; }
+
+      closeModal();
+      document.getElementById('new-title').value = '';
+      document.getElementById('new-body').value  = '';
+      setFilter('open');
+    }
+
+    load();
+  </script>
+</body>
+</html>

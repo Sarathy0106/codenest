@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git --version)",
+      "Bash(npm init *)",
+      "Bash(npm install *)",
+      "Bash(mkdir -p repos public)",
+      "Bash(chmod +x /Users/sarathyv/my-git/cli/codenest.js)",
+      "Bash(npm link *)"
+    ]
+  }
+}

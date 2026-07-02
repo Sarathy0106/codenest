@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Issue — CodeNest</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    .issue-header { margin-bottom:24px; }
+    .issue-header h1 { font-size:1.4rem; margin-bottom:8px; }
+    .status-badge {
+      display:inline-block; padding:3px 12px; border-radius:20px;
+      font-size:0.82rem; font-weight:600; margin-right:10px;
+    }
+    .status-badge.open   { background:#238636; color:#fff; }
+    .status-badge.closed { background:#6e7681; color:#fff; }
+    .meta { color:#8b949e; font-size:0.875rem; }
+
+    .comment-box {
+      background:#161b22; border:1px solid #30363d;
+      border-radius:8px; margin-bottom:16px; overflow:hidden;
+    }
+    .comment-header {
+      background:#1c2128; padding:10px 16px;
+      border-bottom:1px solid #30363d;
+      font-size:0.85rem; color:#8b949e;
+      display:flex; justify-content:space-between;
+    }
+    .comment-header strong { color:#e6edf3; }
+    .comment-body { padding:16px; font-size:0.9rem; line-height:1.6; white-space:pre-wrap; word-break:break-word; }
+
+    .reply-box { margin-top:24px; }
+    .reply-box textarea {
+      width:100%; padding:10px 14px; min-height:100px;
+      background:#0d1117; border:1px solid #30363d; border-radius:6px;
+      color:#c9d1d9; font-size:0.9rem; font-family:inherit; resize:vertical;
+      margin-bottom:10px;
+    }
+    textarea:focus { outline:none; border-color:#58a6ff; }
+    .reply-actions { display:flex; gap:10px; align-items:center; }
+    .btn { padding:7px 16px; border-radius:6px; font-size:0.875rem; cursor:pointer; border:none; }
+    .btn-green  { background:#238636; color:#fff; }
+    .btn-green:hover { background:#2ea043; }
+    .btn-close  { background:transparent; color:#f85149; border:1px solid #f85149; }
+    .btn-close:hover  { background:#f851491a; }
+    .btn-reopen { background:transparent; color:#3fb950; border:1px solid #3fb950; }
+    .btn-reopen:hover { background:#3fb9501a; }
+    .login-note { color:#8b949e; font-size:0.85rem; }
+  </style>
+</head>
+<body>
+  <nav>
+    <span class="brand">CodeNest</span>
+    <a href="/repos.html">Repositories</a>
+    <a id="nav-repo" href="#">—</a>
+    <a id="nav-issues" href="#">Issues</a>
+  </nav>
+
+  <div class="container">
+    <div id="content"><p class="time">Loading…</p></div>
+  </div>
+
+  <script>
+    const params   = new URLSearchParams(location.search);
+    const repo     = params.get('repo');
+    const issueId  = params.get('id');
+    const token    = localStorage.getItem('cn_token');
+    const username = localStorage.getItem('cn_username');
+    let issue      = null;
+
+    if (!repo || !issueId) location.href = '/repos.html';
+
+    document.getElementById('nav-repo').textContent = repo;
+    document.getElementById('nav-repo').href = `/repo.html?name=${encodeURIComponent(repo)}`;
+    document.getElementById('nav-issues').href = `/issues.html?repo=${encodeURIComponent(repo)}`;
+
+    function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    function authHeaders() { return token ? { 'Authorization': `Bearer ${token}` } : {}; }
+
+    function renderComment(c, isOP = false) {
+      return `
+        <div class="comment-box">
+          <div class="comment-header">
+            <span><strong>${esc(c.author)}</strong> · ${new Date(c.created_at).toLocaleString()}${isOP ? ' <span class="badge">OP</span>' : ''}</span>
+          </div>
+          <div class="comment-body">${esc(c.body)}</div>
+        </div>
+      `;
+    }
+
+    async function load() {
+      const res = await fetch(`/api/repos/${encodeURIComponent(repo)}/issues/${issueId}`,
+        { headers: authHeaders() });
+
+      if (!res.ok) {
+        const d = await res.json();
+        document.getElementById('content').innerHTML = `<p style="color:#f85149">${esc(d.error)}</p>`;
+        return;
+      }
+
+      issue = await res.json();
+      document.title = `#${issue.id} ${issue.title} — CodeNest`;
+
+      const canAct = username && (username === issue.author || true); // repo owner check done server-side
+
+      document.getElementById('content').innerHTML = `
+        <div class="issue-header">
+          <h1>${esc(issue.title)}</h1>
+          <div>
+            <span class="status-badge ${issue.status}">${issue.status}</span>
+            <span class="meta"><strong>${esc(issue.author)}</strong> opened this issue · ${new Date(issue.created_at).toLocaleDateString()}</span>
+          </div>
+        </div>
+
+        ${renderComment({ author: issue.author, created_at: issue.created_at, body: issue.body || '*(no description)*' }, true)}
+
+        <div id="comments">
+          ${issue.comments.map(c => renderComment(c)).join('')}
+        </div>
+
+        <div class="reply-box" id="reply-box">
+          ${token ? `
+            <textarea id="comment-body" placeholder="Leave a comment…"></textarea>
+            <div class="reply-actions">
+              <button class="btn btn-green" onclick="addComment()">Comment</button>
+              ${issue.status === 'open'
+                ? `<button class="btn btn-close"  onclick="setStatus('closed')">Close issue</button>`
+                : `<button class="btn btn-reopen" onclick="setStatus('open')">Reopen issue</button>`
+              }
+            </div>
+          ` : `<p class="login-note"><a href="/login.html">Sign in</a> to comment or close this issue.</p>`}
+        </div>
+      `;
+    }
+
+    async function addComment() {
+      const body = document.getElementById('comment-body').value.trim();
+      if (!body) return;
+
+      const res = await fetch(`/api/repos/${encodeURIComponent(repo)}/issues/${issueId}/comments`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body:    JSON.stringify({ body }),
+      });
+      if (res.ok) {
+        document.getElementById('comment-body').value = '';
+        load();
+      } else {
+        const d = await res.json();
+        alert(d.error);
+      }
+    }
+
+    async function setStatus(status) {
+      const body = document.getElementById('comment-body')?.value.trim();
+
+      // Optionally post a comment alongside the status change
+      if (body) {
+        await fetch(`/api/repos/${encodeURIComponent(repo)}/issues/${issueId}/comments`, {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body:    JSON.stringify({ body }),
+        });
+      }
+
+      const res = await fetch(`/api/repos/${encodeURIComponent(repo)}/issues/${issueId}`, {
+        method:  'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body:    JSON.stringify({ status }),
+      });
+      if (res.ok) load();
+      else { const d = await res.json(); alert(d.error); }
+    }
+
+    load();
+  </script>
+</body>
+</html>

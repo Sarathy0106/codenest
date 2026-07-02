@@ -1,0 +1,69 @@
+'use strict';
+// Shared helpers: locate the .codenest dir, read/write index and commits.
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+function findRoot(start = process.cwd()) {
+  let dir = start;
+  while (true) {
+    if (fs.existsSync(path.join(dir, '.codenest'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null; // reached filesystem root
+    dir = parent;
+  }
+}
+
+function requireRoot() {
+  const root = findRoot();
+  if (!root) {
+    console.error('Not a codenest repository. Run "codenest init" first.');
+    process.exit(1);
+  }
+  return root;
+}
+
+function paths(root) {
+  const cn = path.join(root, '.codenest');
+  return {
+    cn,
+    objects: path.join(cn, 'objects'),
+    commits: path.join(cn, 'commits'),
+    index:   path.join(cn, 'index.json'),
+    head:    path.join(cn, 'HEAD'),
+  };
+}
+
+function readIndex(p) {
+  if (!fs.existsSync(p.index)) return {};
+  return JSON.parse(fs.readFileSync(p.index, 'utf8'));
+}
+
+function writeIndex(p, index) {
+  fs.writeFileSync(p.index, JSON.stringify(index, null, 2));
+}
+
+function hashContent(content) {
+  return crypto.createHash('sha1').update(content).digest('hex');
+}
+
+function saveObject(p, hash, content) {
+  const dest = path.join(p.objects, hash);
+  if (!fs.existsSync(dest)) fs.writeFileSync(dest, content);
+}
+
+function readHead(p) {
+  if (!fs.existsSync(p.head)) return null;
+  const h = fs.readFileSync(p.head, 'utf8').trim();
+  return h || null;
+}
+
+function readCommit(p, hash) {
+  const f = path.join(p.commits, `${hash}.json`);
+  if (!fs.existsSync(f)) return null;
+  return JSON.parse(fs.readFileSync(f, 'utf8'));
+}
+
+module.exports = { findRoot, requireRoot, paths, readIndex, writeIndex,
+                   hashContent, saveObject, readHead, readCommit };

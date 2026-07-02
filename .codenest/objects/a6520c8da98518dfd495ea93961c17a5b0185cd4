@@ -1,0 +1,21 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { findRoot, paths } = require('../store');
+
+module.exports = function init() {
+  const cwd = process.cwd();
+
+  if (findRoot(cwd)) {
+    console.log('Already a codenest repository.');
+    return;
+  }
+
+  const p = paths(cwd);
+  fs.mkdirSync(p.objects, { recursive: true });
+  fs.mkdirSync(p.commits, { recursive: true });
+  fs.writeFileSync(p.index, '{}');
+  fs.writeFileSync(p.head, '');
+
+  console.log(`Initialized empty codenest repository in ${p.cn}`);
+};

@@ -1,0 +1,100 @@
+const express = require('express');
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+
+const router = express.Router();
+const REPOS_DIR = path.join(__dirname, '..', 'repos');
+
+// Handle all git smart-HTTP traffic under /repos/:name.git/...
+// git http-backend is a CGI program: we set env vars, pipe stdin/stdout.
+router.all('/:repoName.git/*path', (req, res) => {
+  const repoName = req.params.repoName;
+  const repoPath = path.join(REPOS_DIR, `${repoName}.git`);
+
+  if (!fs.existsSync(repoPath)) {
+    return res.status(404).send('Repository not found\n');
+  }
+
+  // PATH_INFO must look like /repoName.git/info/refs etc.
+  // req.path inside this router = "/:repoName.git/..." so we use it directly.
+  const pathInfo = req.path;
+  const queryString = req.url.includes('?') ? req.url.split('?').slice(1).join('?') : '';
+
+  const env = {
+    ...process.env,
+    GIT_PROJECT_ROOT: REPOS_DIR,
+    GIT_HTTP_EXPORT_ALL: '1',       // serve all repos, not just those with git-daemon-export-ok
+    GIT_HTTP_RECEIVE_PACK: '1',     // allow pushes
+    PATH_INFO: pathInfo,
+    QUERY_STRING: queryString,
+    REQUEST_METHOD: req.method,
+    CONTENT_TYPE: req.headers['content-type'] || '',
+    CONTENT_LENGTH: req.headers['content-length'] || '0',
+    REMOTE_ADDR: req.ip || '127.0.0.1',
+    SERVER_PROTOCOL: 'HTTP/1.1',
+    SERVER_NAME: 'localhost',
+    SERVER_PORT: String(req.socket.localPort || 3000),
+    REMOTE_USER: '',                // Phase 2 will fill this in for auth
+  };
+
+  const git = spawn('git', ['http-backend'], { env });
+
+  // Pipe the HTTP request body (needed for push / pack upload) into git stdin
+  req.pipe(git.stdin);
+  git.stdin.on('error', () => {}); // silence broken-pipe on GET requests
+
+  // git http-backend writes a CGI response: headers, blank line, then binary body.
+  // We parse headers manually then stream the rest straight to the client.
+  let buf = Buffer.alloc(0);
+  let headersDone = false;
+
+  git.stdout.on('data', chunk => {
+    if (headersDone) {
+      res.write(chunk);
+      return;
+    }
+    buf = Buffer.concat([buf, chunk]);
+
+    // Look for the blank line separating CGI headers from body (\r\n\r\n or \n\n)
+    let sepIdx = buf.indexOf('\r\n\r\n');
+    const sepLen = sepIdx >= 0 ? 4 : -1;
+    if (sepIdx < 0) {
+      sepIdx = buf.indexOf('\n\n');
+      if (sepIdx >= 0) sepIdx && (sepIdx = sepIdx); // keep sepIdx, use sepLen 2
+    }
+    if (sepIdx < 0) return; // haven't received full headers yet
+
+    const sep = buf.indexOf('\r\n\r\n') >= 0 ? 4 : 2;
+    headersDone = true;
+
+    const rawHeaders = buf.slice(0, sepIdx).toString('utf8');
+    const body = buf.slice(sepIdx + sep);
+
+    // Parse and forward each CGI header
+    for (const line of rawHeaders.split(/\r?\n/)) {
+      const colon = line.indexOf(': ');
+      if (colon < 0) continue;
+      const key = line.slice(0, colon).trim();
+      const val = line.slice(colon + 2).trim();
+      if (key.toLowerCase() === 'status') {
+        res.status(parseInt(val, 10));
+      } else {
+        res.setHeader(key, val);
+      }
+    }
+
+    if (body.length) res.write(body);
+  });
+
+  git.stdout.on('end', () => res.end());
+
+  git.stderr.on('data', d => console.error('[git-http-backend]', d.toString().trim()));
+
+  git.on('error', err => {
+    console.error('Failed to spawn git http-backend:', err.message);
+    if (!res.headersSent) res.status(500).send('Git backend error\n');
+  });
+});
+
+module.exports = router;

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — CodeNest</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    body { display:flex; align-items:center; justify-content:center; min-height:100vh; }
+    .login-box {
+      background:#161b22; border:1px solid #30363d; border-radius:8px;
+      padding:32px 40px; width:100%; max-width:380px;
+    }
+    h1 { font-size:1.3rem; margin-bottom:24px; color:#e6edf3; text-align:center; }
+    label { display:block; margin-bottom:4px; font-size:0.85rem; color:#8b949e; }
+    input {
+      width:100%; padding:8px 12px; margin-bottom:16px;
+      background:#0d1117; border:1px solid #30363d; border-radius:6px;
+      color:#c9d1d9; font-size:0.95rem;
+    }
+    input:focus { outline:none; border-color:#58a6ff; }
+    button {
+      width:100%; padding:9px; background:#238636; color:#fff;
+      border:none; border-radius:6px; font-size:0.95rem; cursor:pointer;
+    }
+    button:hover { background:#2ea043; }
+    .error { color:#f85149; font-size:0.85rem; margin-bottom:12px; display:none; }
+    .footer { text-align:center; margin-top:16px; font-size:0.85rem; color:#8b949e; }
+    .tabs { display:flex; margin-bottom:24px; border-bottom:1px solid #30363d; }
+    .tab {
+      flex:1; padding:8px; text-align:center; cursor:pointer;
+      font-size:0.9rem; color:#8b949e; border-bottom:2px solid transparent;
+    }
+    .tab.active { color:#e6edf3; border-bottom-color:#58a6ff; }
+  </style>
+</head>
+<body>
+  <div class="login-box">
+    <h1>CodeNest</h1>
+
+    <div class="tabs">
+      <div class="tab active" id="tab-login" onclick="showTab('login')">Sign in</div>
+      <div class="tab" id="tab-register" onclick="showTab('register')">Register</div>
+    </div>
+
+    <div id="error" class="error"></div>
+
+    <!-- Login form -->
+    <div id="form-login">
+      <label>Username</label>
+      <input id="login-username" type="text" placeholder="your username" />
+      <label>Password</label>
+      <input id="login-password" type="password" placeholder="••••••••" />
+      <button onclick="login()">Sign in</button>
+    </div>
+
+    <!-- Register form -->
+    <div id="form-register" style="display:none">
+      <label>Username</label>
+      <input id="reg-username" type="text" placeholder="choose a username" />
+      <label>Email</label>
+      <input id="reg-email" type="email" placeholder="you@example.com" />
+      <label>Password</label>
+      <input id="reg-password" type="password" placeholder="••••••••" />
+      <button onclick="register()">Create account</button>
+    </div>
+
+    <div class="footer"><a href="/repos.html">← Back to repos</a></div>
+  </div>
+
+  <script>
+    function showTab(tab) {
+      document.getElementById('form-login').style.display    = tab === 'login'    ? '' : 'none';
+      document.getElementById('form-register').style.display = tab === 'register' ? '' : 'none';
+      document.getElementById('tab-login').classList.toggle('active',    tab === 'login');
+      document.getElementById('tab-register').classList.toggle('active', tab === 'register');
+      hideError();
+    }
+
+    function showError(msg) {
+      const el = document.getElementById('error');
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+    function hideError() { document.getElementById('error').style.display = 'none'; }
+
+    async function login() {
+      hideError();
+      const username = document.getElementById('login-username').value.trim();
+      const password = document.getElementById('login-password').value;
+      if (!username || !password) return showError('Fill in all fields.');
+
+      const res  = await fetch('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showError(data.error || 'Login failed.');
+
+      localStorage.setItem('cn_token',    data.token);
+      localStorage.setItem('cn_username', data.username);
+      location.href = '/repos.html';
+    }
+
+    async function register() {
+      hideError();
+      const username = document.getElementById('reg-username').value.trim();
+      const email    = document.getElementById('reg-email').value.trim();
+      const password = document.getElementById('reg-password').value;
+      if (!username || !email || !password) return showError('Fill in all fields.');
+
+      const res  = await fetch('/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) return showError(data.error || 'Registration failed.');
+
+      // Auto-login after register
+      document.getElementById('login-username').value = username;
+      document.getElementById('login-password').value = password;
+      showTab('login');
+      login();
+    }
+
+    // Allow Enter key to submit
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        const active = document.getElementById('form-login').style.display !== 'none';
+        if (active) login(); else register();
+      }
+    });
+  </script>
+</body>
+</html>
